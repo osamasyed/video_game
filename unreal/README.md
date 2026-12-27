@@ -4,12 +4,12 @@ Builds one part of Aliana as an Unreal Engine 5.9 level. The first area is aroun
 West Airport Boulevard and Novar Gardens, set in `pipeline/area-west-airport.json`:
 
     python pipeline/fetch.py pipeline/area-west-airport.json cache
-    python pipeline/build.py pipeline/area-west-airport.json cache data
+    python pipeline/build.py pipeline/area-west-airport.json cache unreal/data
 
 1. `pip install numpy shapely`, then `python unreal/export_meshes.py [data_dir]`.
    This writes `unreal/meshes`, which is not stored in Git. The default data
-   folder is `web/data`.
-2. In a project made from the Third Person template, turn on the Python Editor
+   folder is `unreal/data`.
+2. In a project made from the First Person template, turn on the Python Editor
    Script Plugin and run `py "<path>/unreal/build_level.py"` in the console.
 
 The level uses the project's default character. Unseen walls keep the player

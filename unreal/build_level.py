@@ -1,6 +1,6 @@
 """Build the walkable Aliana level inside the Unreal editor.
 
-Run it in an open project based on the Third Person template, with the Python
+Run it in an open project based on the First Person template, with the Python
 Editor Script Plugin on:
 
     py "C:/path/to/video_game/unreal/build_level.py"

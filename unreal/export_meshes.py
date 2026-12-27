@@ -346,7 +346,7 @@ def start_point(world, land):
 
 def main():
     repo = Path(__file__).resolve().parent.parent
-    source = Path(sys.argv[1]) if len(sys.argv) > 1 else repo / "web" / "data"
+    source = Path(sys.argv[1]) if len(sys.argv) > 1 else repo / "unreal" / "data"
     out = Path(sys.argv[2]) if len(sys.argv) > 2 else repo / "unreal" / "meshes"
     out.mkdir(parents=True, exist_ok=True)
     world, ground, terrain = (json.loads((source / f"{n}.json").read_text()) for n in ("world", "ground", "terrain"))

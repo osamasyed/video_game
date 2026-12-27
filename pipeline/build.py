@@ -500,7 +500,9 @@ def build_trees(area, solid, road, water):
         x, y = (i + 0.5) * res - area.half, (j + 0.5) * res - area.half
         if not blocked.intersects(Point(x, y)):
             tall = float(ndimage.maximum(top[max(j - 4, 0):j + 5, max(i - 4, 0):i + 5]))
-            trees.append([x, y, tall])
+            # Anything taller here is a pylon or mast.
+            if tall < 20:
+                trees.append([x, y, tall])
     scanned = len(trees)
     known = shapely.STRtree([Point(t[:2]) for t in trees]) if trees else None
     for row, g in area.rows("land"):
