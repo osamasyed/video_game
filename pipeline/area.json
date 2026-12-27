@@ -12,5 +12,10 @@
     "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/OPR/Projects/TX_Houston_B24/TX_Houston_2_B24/TIFF/USGS_OPR_TX_Houston_B24_15RTN239282.tif",
     "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/OPR/Projects/TX_Houston_B24/TX_Houston_2_B24/TIFF/USGS_OPR_TX_Houston_B24_15RTN239283.tif"
   ],
-  "point_cloud_ept": "https://usgs-lidar-public.s3.amazonaws.com/TX_Coastal_B2_Z15_2018"
+  "point_cloud_urls": [
+    "https://rockyweb.usgs.gov/vdelivery/Datasets/Staged/Elevation/LPC/Projects/TX_Houston_B24/TX_Houston_2_B24/LAZ/USGS_LPC_TX_Houston_B24_15RTN238282.laz",
+    "https://rockyweb.usgs.gov/vdelivery/Datasets/Staged/Elevation/LPC/Projects/TX_Houston_B24/TX_Houston_2_B24/LAZ/USGS_LPC_TX_Houston_B24_15RTN238283.laz",
+    "https://rockyweb.usgs.gov/vdelivery/Datasets/Staged/Elevation/LPC/Projects/TX_Houston_B24/TX_Houston_2_B24/LAZ/USGS_LPC_TX_Houston_B24_15RTN239282.laz",
+    "https://rockyweb.usgs.gov/vdelivery/Datasets/Staged/Elevation/LPC/Projects/TX_Houston_B24/TX_Houston_2_B24/LAZ/USGS_LPC_TX_Houston_B24_15RTN239283.laz"
+  ]
 }

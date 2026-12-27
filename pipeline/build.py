@@ -269,8 +269,70 @@ def largest_rectangles(mask):
     return found
 
 
+def read_roof(local, points, above):
+    """Measure one roof from scan points given in the house's own frame.
+
+    Returns the pitch, both eave heights, and the rectangles that rise a storey
+    above what a single-storey roof over this footprint would reach.
+    """
+    res = 0.5
+    x0, y0, x1, y1 = local.bounds
+    pad = 2
+    shape = (int((y1 - y0) / res) + 2 * pad + 1, int((x1 - x0) / res) + 2 * pad + 1)
+    ix = ((points[:, 0] - x0) / res).astype(int) + pad
+    iy = ((points[:, 1] - y0) / res).astype(int) + pad
+    surface = np.full(shape, np.nan)
+    order = np.argsort(above)
+    surface[iy[order], ix[order]] = above[order]
+    gx, gy = np.meshgrid((np.arange(shape[1]) - pad + 0.5) * res + x0, (np.arange(shape[0]) - pad + 0.5) * res + y0)
+    mask = shapely.contains_xy(local, gx, gy)
+    hole = np.isnan(surface)
+    nearest = ndimage.distance_transform_edt(hole, return_distances=False, return_indices=True)
+    filled = ndimage.median_filter(surface[tuple(nearest)], 3)
+
+    slope = np.hypot(*np.gradient(filled, res))[ndimage.binary_erosion(mask, iterations=2)]
+    slope = slope[(slope > 0.3) & (slope < 1.4)]
+    pitch = float(np.clip(np.median(slope), 0.35, 1.1)) if len(slope) > 20 else 0.8
+
+    edge = mask & ~ndimage.binary_erosion(mask, iterations=2)
+    rim = filled[edge]
+    low = float(np.median(rim[rim < 4.7])) if (rim < 4.7).sum() > 5 else 3.3
+    low = float(np.clip(low - 0.5 * pitch, 2.6, 3.6))
+
+    reach = ndimage.distance_transform_cdt(mask, "chessboard") * res
+    over = mask & (filled > low + reach * pitch + 1.3)
+    over = ndimage.binary_opening(ndimage.binary_closing(over, iterations=2) & mask, np.ones((6, 6)))
+    labels, count = ndimage.label(over)
+    rects, eaves = [], []
+    for k in range(1, count + 1):
+        part = labels == k
+        if part.sum() * res * res < 14:
+            continue
+        # The mask starts a little inside the true wall, so trim outliers and grow back.
+        js, is_ = np.where(part)
+        i0, i1 = np.percentile(is_, [3, 97])
+        j0, j1 = np.percentile(js, [3, 97])
+        rects.append([(i0 - pad) * res + x0 - 0.2, (j0 - pad) * res + y0 - 0.2, (i1 - pad + 1) * res + x0 + 0.2, (j1 - pad + 1) * res + y0 + 0.2])
+        ring = part & ~ndimage.binary_erosion(part, iterations=2)
+        eaves.append(np.percentile(filled[ring], 30) - 0.5 * pitch)
+    high = float(np.clip(np.median(eaves), 5.2, 7.0)) if eaves else low + 3.1
+    return pitch, low, high, rects
+
+
+def add_lines(lines_, values, gap=1.1):
+    """Add grid lines, reusing one that is already close."""
+    out = list(lines_)
+    for v in values:
+        if out[0] < v < out[-1] and min(abs(v - o) for o in out) > gap:
+            out.append(v)
+    return np.array(sorted(out))
+
+
 def build_houses(area, centre):
-    roof = area.points[area.points[:, 3] == 6]
+    # The 2024 scan does not label buildings, so take first returns above head height.
+    p = area.points
+    height = p[:, 2] - area.base - area.height(p[:, 0], p[:, 1])
+    roof = p[np.isin(p[:, 3], (1, 6)) & (p[:, 4] == 1) & (height > 2.0) & (height < 16)]
     tree = shapely.STRtree(shapely.points(roof[:, 0], roof[:, 1]))
     houses, others = [], []
     scanned = []
@@ -293,38 +355,30 @@ def build_houses(area, centre):
             b = shapely.transform(shape, lambda a: rotate(a, -angle)).bounds
             xs, ys, inside = np.array([b[0], b[2]]), np.array([b[1], b[3]]), np.ones((1, 1), bool)
         upper = np.zeros_like(inside)
-        pts = rotate(roof[hits, :2], -angle) if good else None
-        if good:
-            # A wing is two storeys when the roof beside its outer walls is high.
-            for j, i in zip(*np.where(inside)):
-                if (xs[i + 1] - xs[i]) * (ys[j + 1] - ys[j]) < 4:
-                    continue
-                near = np.zeros(len(pts), bool)
-                in_x = (pts[:, 0] > xs[i]) & (pts[:, 0] < xs[i + 1])
-                in_y = (pts[:, 1] > ys[j]) & (pts[:, 1] < ys[j + 1])
-                sides = [(0, -1, in_y, np.abs(pts[:, 0] - xs[i])), (0, 1, in_y, np.abs(pts[:, 0] - xs[i + 1])),
-                         (-1, 0, in_x, np.abs(pts[:, 1] - ys[j])), (1, 0, in_x, np.abs(pts[:, 1] - ys[j + 1]))]
-                for dj, di, along, dist in sides:
-                    jj, ii = j + dj, i + di
-                    if not (0 <= jj < inside.shape[0] and 0 <= ii < inside.shape[1] and inside[jj, ii]):
-                        near |= along & (dist < 1.3)
-                sample = above[near & in_x & in_y]
-                if len(sample) < 4:
-                    sample = above[in_x & in_y] - 2.0
-                upper[j, i] = len(sample) > 3 and np.median(sample) > 5.0
-            scanned.append((row["height"], upper.sum() > 0))
+        house["pitch"], house["eaves"] = 0.8, list(STOREY_EAVES)
+        if good and 60 < shape.area < 700:
+            frame = shapely.transform(shape, lambda a: rotate(a, -angle))
+            pitch, low, high, rects = read_roof(frame, rotate(roof[hits, :2], -angle), above)
+            house["pitch"], house["eaves"] = pitch, [low, high]
+            for r in rects:
+                old_x, old_y, old = xs, ys, inside
+                xs, ys = add_lines(xs, r[0::2]), add_lines(ys, r[1::2])
+                mid_x, mid_y = (xs[1:] + xs[:-1]) / 2, (ys[1:] + ys[:-1]) / 2
+                inside = old[np.ix_(np.searchsorted(old_y, mid_y) - 1, np.searchsorted(old_x, mid_x) - 1)]
+            upper = np.zeros_like(inside)
+            for r in rects:
+                mid_x, mid_y = (xs[1:] + xs[:-1]) / 2, (ys[1:] + ys[:-1]) / 2
+                upper |= ((mid_x > r[0]) & (mid_x < r[2]))[None] & ((mid_y > r[1]) & (mid_y < r[3]))[:, None] & inside
+            scanned.append(shape)
         area_m2 = shape.area
         if area_m2 < 60:
-            house["eaves"] = [2.4, 2.4]
+            house["eaves"], house["pitch"] = [2.4, 2.4], 0.5
         elif row["class"] in ("retail",) or area_m2 > 700:
             top = float(np.percentile(above, 60)) if good else 6.0
-            house["eaves"] = [min(max(top, 4.0), 9.0)] * 2
-        else:
-            house["eaves"] = list(STOREY_EAVES)
-            if not good:
-                # Not scanned yet: use the mapped average height, else a steady pick.
-                tall = row["height"] > 4.6 if row["height"] else (int(row["id"][:4], 16) % 3 > 0)
-                upper[:] = inside & tall
+            house["eaves"], house["pitch"] = [min(max(top, 4.0), 9.0)] * 2, 0.4
+        elif not good:
+            # Not scanned yet: a steady pick, since mapped heights do not tell storeys apart.
+            upper[:] = inside & (int(row["id"][:4], 16) % 3 > 0)
         house["flat"] = area_m2 > 700 and row["class"] == "retail"
         house.update(angle=angle, xs=xs, ys=ys, inside=inside, upper=upper)
         def wing(mask):
@@ -347,18 +401,9 @@ def build_houses(area, centre):
             if d < len(ys) - 1 and upper[d, a:c].all():
                 r[3] += min(reach, ys[d + 1] - ys[d] - 0.5)
             house["low"].append(r)
-        house["pitch"] = 0.62
-        if good and (house["low"] or house["high"]):
-            rects, eave = (house["high"], house["eaves"][1]) if house["high"] else (house["low"], house["eaves"][0])
-            widest = max(min(r[2] - r[0], r[3] - r[1]) for r in rects) / 2
-            house["pitch"] = float(np.clip((np.percentile(above, 98) - eave) / widest, 0.35, 0.95))
         (houses if 150 < area_m2 < 700 else others).append(house)
-    if scanned:
-        flags = [(h, u) for h, u in scanned if h]
-        print(f"  buildings: {len(houses)} houses, {len(others)} others; {len(scanned)} measured from scans")
-        for flag in (True, False):
-            v = [h for h, u in flags if u == flag]
-            print(f"    {'two' if flag else 'one'}-storey: {len(v)}, mapped height median {np.median(v) if v else 0:.1f}")
+    tall = sum(bool(h["high"]) for h in houses)
+    print(f"  buildings: {len(houses)} houses ({tall} with an upper storey), {len(others)} others; {len(scanned)} measured from scans")
     return houses, others
 
 
@@ -441,6 +486,10 @@ def build_trees(area, solid, road, water):
     ix = np.clip(((p[veg, 0] + area.half) / res).astype(int), 0, n - 1)
     iy = np.clip(((p[veg, 1] + area.half) / res).astype(int), 0, n - 1)
     np.maximum.at(top, (iy, ix), h[veg])
+    # Wires and poles are narrower than a crown, and roofs and awnings are smooth.
+    crown = ndimage.binary_opening(ndimage.binary_closing(top > 0), np.ones((4, 4)))
+    rough = ndimage.uniform_filter(np.abs(top - ndimage.median_filter(top, 5)), 7)
+    top[~crown | (rough < 0.12)] = 0
     smooth = ndimage.gaussian_filter(ndimage.maximum_filter(top, 3), 1.6)
     peaks = (smooth == ndimage.maximum_filter(smooth, 9)) & (smooth > 2.0)
     density = ndimage.uniform_filter((top > 0).astype(float), 7)

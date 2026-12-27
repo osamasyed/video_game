@@ -2,11 +2,11 @@
 
 Usage: python pipeline/fetch.py [pipeline/area.json] [cache_dir]
 """
-import io
 import json
 import os
 import pickle
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -73,50 +73,49 @@ def fetch_terrain(area, cache):
         print("  terrain:", *pool.map(one, area["terrain_urls"]))
 
 
+def download(url, target):
+    """Download in pieces side by side, since the USGS server is slow per connection."""
+    size = int(requests.head(url, timeout=60).headers["Content-Length"])
+    if target.exists() and target.stat().st_size == size:
+        return
+    step = 2 << 20
+
+    def piece(start):
+        end = min(start + step, size) - 1
+        for attempt in range(6):
+            try:
+                r = requests.get(url, headers={"Range": f"bytes={start}-{end}"}, timeout=90)
+                if r.status_code == 206 and len(r.content) == end - start + 1:
+                    return r.content
+            except requests.RequestException:
+                pass
+            time.sleep(2 * attempt)
+        raise RuntimeError(f"Could not download {url} at byte {start}")
+
+    part = target.with_suffix(".part")
+    with ThreadPoolExecutor(8) as pool, part.open("wb") as out:
+        for content in pool.map(piece, range(0, size, step)):
+            out.write(content)
+    part.rename(target)
+
+
 def fetch_points(area, cache):
-    """Read only the octree nodes of the Entwine point cloud that touch the area."""
-    base = area["point_cloud_ept"]
-    session = requests.Session()
-    get = lambda p: session.get(f"{base}/{p}", timeout=120)
-    ept = get("ept.json").json()
-    bx0, by0, bz0, bx1, *_ = ept["bounds"]
-    size = bx1 - bx0
-    to_merc = Transformer.from_crs(4326, 3857, always_xy=True)
-    lo = to_merc.transform(*bbox_lonlat(area)[:2])
-    hi = to_merc.transform(*bbox_lonlat(area)[2:])
-
-    def touches(key):
-        d, i, j, _ = map(int, key.split("-"))
-        s = size / 2**d
-        return bx0 + i * s < hi[0] and bx0 + (i + 1) * s > lo[0] and by0 + j * s < hi[1] and by0 + (j + 1) * s > lo[1]
-
-    nodes, pending = [], ["0-0-0-0"]
-    while pending:
-        with ThreadPoolExecutor(16) as pool:
-            pages = list(pool.map(lambda k: get(f"ept-hierarchy/{k}.json").json(), pending))
-        pending = []
-        for page in pages:
-            for key, count in page.items():
-                if not touches(key):
-                    continue
-                if count == -1:
-                    pending.append(key)
-                elif count > 0:
-                    nodes.append(key)
-    nodes = sorted(set(nodes))
-
-    def read(key):
-        las = laspy.read(io.BytesIO(get(f"ept-data/{key}.laz").content))
-        x, y = np.asarray(las.x), np.asarray(las.y)
-        keep = (x > lo[0]) & (x < hi[0]) & (y > lo[1]) & (y < hi[1])
-        return np.column_stack([x, y, las.z, las.classification, las.return_number])[keep]
-
-    with ThreadPoolExecutor(16) as pool:
-        points = np.concatenate(list(pool.map(read, nodes)))
-    to_utm = Transformer.from_crs(3857, area["utm_epsg"], always_xy=True)
-    points[:, 0], points[:, 1] = to_utm.transform(points[:, 0], points[:, 1])
-    np.save(cache / "points.npy", points.astype("f8"))
-    print(f"  laser points: {len(points)} from {len(nodes)} nodes")
+    """Keep the laser points inside the area, already in the terrain's coordinates."""
+    to_utm = Transformer.from_crs(4326, area["utm_epsg"], always_xy=True)
+    cx, cy = to_utm.transform(area["lon"], area["lat"])
+    half = area["data_size_m"] / 2
+    kept = []
+    for url in area["point_cloud_urls"]:
+        target = cache / url.rsplit("/", 1)[1]
+        download(url, target)
+        with laspy.open(target) as tile:
+            for las in tile.chunk_iterator(4_000_000):
+                x, y = np.asarray(las.x), np.asarray(las.y)
+                keep = (np.abs(x - cx) < half) & (np.abs(y - cy) < half) & ~np.asarray(las.withheld, bool)
+                kept.append(np.column_stack([x, y, las.z, las.classification, las.return_number])[keep])
+    points = np.concatenate(kept)
+    np.save(cache / "points.npy", points)
+    print(f"  laser points: {len(points)}")
 
 
 if __name__ == "__main__":

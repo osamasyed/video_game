@@ -20,19 +20,19 @@ Three.js loads from a CDN.
     python pipeline/build.py
 
 `pipeline/area.json` sets the location and size. `fetch.py` downloads the open
-data to `pipeline/cache`, and `build.py` writes the files in `web/data`. For a
+data to `pipeline/cache` (about 330 MB, from a slow server), and `build.py` writes the files in `web/data`. For a
 new place, also change the terrain tile and laser scan addresses in that file.
 
 ## What is real and what is estimated
 
 - From open data: streets, paths, water, house outlines, terrain, tree
-  positions, and the roof heights of houses that the 2018 laser scans cover.
-- Estimated: driveways that nobody has mapped, back fences, roof style, and
-  the number of storeys of houses built after the 2018 scans.
+  positions, eave heights, roof pitch and upper storeys, all from 2024 scans.
+- Estimated: driveways that nobody has mapped, and back fences. Roofs are drawn
+  as simple hips, so gables and dormers are missing.
 
 ## Data credits
 
 - Map data © OpenStreetMap contributors, through the Overture Maps Foundation,
   with heights from Microsoft. The data files in `web/data` are available under
   the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/).
-- Terrain (2024) and laser scans (2018): USGS 3D Elevation Program, public domain.
+- Terrain and laser scans (2024): USGS 3D Elevation Program, public domain.
