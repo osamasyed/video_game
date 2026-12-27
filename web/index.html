@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Aliana walk</title>
+<meta name="claude:search" content="A 3D walking game in the browser. The player walks a character in third person through a plain, clay-coloured model of a suburban neighborhood with real street layout, terrain, houses, ponds and trees, with a small map in the corner.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js",
+  "three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js"
+} }
+</script>
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="Walkable neighborhood"></canvas>
+
+<section id="start">
+  <div class="card">
+    <h1>Aliana walk</h1>
+    <p>Westmoor Club and the streets around it, in Richmond, Texas.</p>
+    <dl>
+      <div><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Walk (arrow keys work too)</dd></div>
+      <div><dt><kbd>Shift</kbd></dt><dd>Run</dd></div>
+      <div><dt>Mouse</dt><dd>Look around, scroll to zoom</dd></div>
+      <div><dt><kbd>M</kbd></dt><dd>Open the map</dd></div>
+      <div><dt><kbd>Esc</kbd></dt><dd>Pause</dd></div>
+    </dl>
+    <button id="go" disabled>Loading</button>
+    <progress id="bar" max="1" value="0" aria-label="Loading"></progress>
+  </div>
+</section>
+
+<div id="hud" hidden>
+  <p id="street" aria-live="polite"></p>
+  <button id="mini" aria-label="Open the map"><canvas width="360" height="360"></canvas></button>
+</div>
+
+<section id="map" hidden>
+  <canvas></canvas>
+  <button id="close">Close map</button>
+</section>
+
+<p id="credit"></p>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
