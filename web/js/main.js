@@ -66,7 +66,8 @@ class Game {
 
   async start(canvas) {
     this.canvas = canvas;
-    this.renderer = new THREE.WebGPURenderer({ canvas, antialias: true });
+    // WebGL 2 until the WebGPU path has been checked on real graphics cards.
+    this.renderer = new THREE.WebGPURenderer({ canvas, antialias: true, forceWebGL: true });
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
