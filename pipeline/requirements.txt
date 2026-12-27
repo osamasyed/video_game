@@ -1,0 +1,8 @@
+laspy[lazrs]
+numpy
+pyarrow
+pyproj
+rasterio
+requests
+scipy
+shapely
