@@ -10,6 +10,7 @@ materials, and saves the level /Game/Aliana/L_Aliana. Running it again
 replaces that level and its assets.
 """
 import json
+import math
 from pathlib import Path
 
 import unreal
@@ -41,6 +42,8 @@ tools = unreal.AssetToolsHelpers.get_asset_tools()
 
 def make_material(name, look):
     material = tools.create_asset(f"M_{name}", f"{ROOT}/Materials", unreal.Material, unreal.MaterialFactoryNew())
+    # Without this flag, saved Nanite meshes can fall back to the default material outside the editor.
+    material.set_editor_property("used_with_nanite", True)
     edit = unreal.MaterialEditingLibrary
     color = edit.create_material_expression(material, unreal.MaterialExpressionConstant3Vector, -300, 0)
     color.set_editor_property("constant", unreal.LinearColor(*look[:3], 1.0))
@@ -93,6 +96,10 @@ def finish_mesh(mesh, materials):
         body.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
     nanite = mesh.get_editor_property("nanite_settings")
     nanite.set_editor_property("enabled", mesh.get_name() != "SM_Water")
+    if solid:
+        # Collision uses the Nanite fallback mesh, so keep every triangle or walls and curbs get holes.
+        nanite.set_editor_property("fallback_target", unreal.NaniteFallbackTarget.PERCENT_TRIANGLES)
+        nanite.set_editor_property("fallback_percent_triangles", 1.0)
     mesh_tools.set_nanite_settings(mesh, nanite, apply_changes=True)
     assets.save_loaded_asset(mesh)
 
@@ -104,7 +111,8 @@ def place(mesh):
     part = actor.static_mesh_component
     part.set_mobility(unreal.ComponentMobility.STATIC)
     if name in NO_COLLISION:
-        part.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+        # The profile is what is saved. set_collision_enabled alone is lost when play starts.
+        part.set_collision_profile_name("NoCollision")
     if name == "SM_Limits":
         actor.set_actor_hidden_in_game(True)
         part.set_visibility(False)
@@ -132,24 +140,28 @@ def main():
     if not files:
         raise RuntimeError(f"No meshes in {MESHES}. Run export_meshes.py first.")
     info = json.loads((MESHES / "level.json").read_text(encoding="utf-8"))
-    if not levels.new_level(f"{ROOT}/L_Blank") and not levels.load_level(f"{ROOT}/L_Blank"):
-        raise RuntimeError("Could not open a blank level")
-    for old in (LEVEL, f"{ROOT}/Meshes", f"{ROOT}/Materials"):
+    # The editor will not delete a level it has loaded, so empty an existing one and use it again.
+    if assets.does_asset_exist(LEVEL):
+        if not levels.load_level(LEVEL):
+            raise RuntimeError(f"Could not open {LEVEL}")
+        actors.destroy_actors(actors.get_all_level_actors())
+        levels.save_current_level()
+    elif not levels.new_level(LEVEL):
+        raise RuntimeError(f"Could not create {LEVEL}")
+    for old in (f"{ROOT}/Meshes", f"{ROOT}/Materials"):
         if assets.does_directory_exist(old):
             assets.delete_directory(old)
-        elif assets.does_asset_exist(old):
-            assets.delete_asset(old)
     materials = {name: make_material(name, look) for name, look in LOOK.items()}
     meshes = {path.stem: import_mesh(path) for path in files}
     to_unreal = read_axes(meshes.pop("SM_Probe"))
-    if not levels.new_level(LEVEL):
-        raise RuntimeError(f"Could not create {LEVEL}")
     for mesh in meshes.values():
         finish_mesh(mesh, materials)
         place(mesh)
     light_level()
     start = to_unreal(info["start"]) + unreal.Vector(0, 0, 120)
-    actors.spawn_actor_from_class(unreal.PlayerStart, start)
+    ahead = to_unreal([*info["heading"], 0])
+    yaw = math.degrees(math.atan2(ahead.y, ahead.x))
+    actors.spawn_actor_from_class(unreal.PlayerStart, start, unreal.Rotator(roll=0, pitch=0, yaw=yaw))
     levels.save_current_level()
     unreal.log(f"Built {info['name']}: {len(meshes)} meshes, start at {start}")
 

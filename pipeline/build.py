@@ -46,7 +46,12 @@ class Area:
         margin = self.half + GRID
         files = [rasterio.open(self.cache / u.rsplit("/", 1)[1]) for u in self.config["terrain_urls"]]
         mosaic, _ = merge(files, bounds=(cx - margin, cy - margin, cx + margin, cy + margin))
-        smooth = ndimage.gaussian_filter(mosaic[0].astype(float), 2)
+        raw = mosaic[0].astype(float)
+        # Tiles hold "no data" beyond their own edge. Use the nearest real height there.
+        missing = ~np.isfinite(raw) | (np.abs(raw) > 9000)
+        if missing.any():
+            raw = raw[tuple(ndimage.distance_transform_edt(missing, return_distances=False, return_indices=True))]
+        smooth = ndimage.gaussian_filter(raw, 2)
         res = files[0].res[0]
         self.axis = np.arange(-self.half, self.half + 0.1, GRID)
         cols = (self.axis + margin) / res - 0.5

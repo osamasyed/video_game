@@ -344,6 +344,19 @@ def start_point(world, land):
     return [round(best.x, 2), round(best.y, 2), round(float(land.height(best.x, best.y)), 2)]
 
 
+def start_heading(world, start):
+    """Direction of the nearest street at the start, as map [east, north], pointing to the middle of the area."""
+    here = shapely.Point(start[:2])
+    line = min((LineString(s["line"]) for s in world["streets"]), key=here.distance)
+    along = line.project(here)
+    a, b = line.interpolate(max(along - 5, 0)), line.interpolate(min(along + 5, line.length))
+    way = np.array([b.x - a.x, b.y - a.y])
+    way /= np.hypot(*way)
+    if way @ -np.array(start[:2]) < 0:
+        way = -way
+    return [round(float(way[0]), 4), round(float(way[1]), 4)]
+
+
 def main():
     repo = Path(__file__).resolve().parent.parent
     source = Path(sys.argv[1]) if len(sys.argv) > 1 else repo / "unreal" / "data"
@@ -365,7 +378,9 @@ def main():
     for name, mesh in meshes.items():
         if mesh.count():
             mesh.write(out / f"SM_{name}.glb")
-    level = {"name": world["name"], "credit": world["credit"], "start": start_point(world, land), "trees": world["trees"]}
+    start = start_point(world, land)
+    level = {"name": world["name"], "credit": world["credit"], "start": start, "heading": start_heading(world, start),
+             "trees": world["trees"]}
     (out / "level.json").write_text(json.dumps(level, separators=(",", ":")))
 
 
