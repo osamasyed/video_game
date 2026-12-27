@@ -12,6 +12,9 @@ West Airport Boulevard and Novar Gardens, set in `pipeline/area-west-airport.jso
 2. In a project made from the First Person template, turn on the Python Editor
    Script Plugin and run `py "<path>/unreal/build_level.py"` in the console.
 
+`python unreal/make_map.py` (needs pillow) draws the in-game GPS map into
+`unreal/gps`.
+
 The level uses the project's default character. Unseen walls keep the player
 out of the water and inside the mapped area. `level.json` keeps every tree's
 position and height, so the plain trees can be swapped for detailed ones.
