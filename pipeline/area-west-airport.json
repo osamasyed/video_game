@@ -1,0 +1,21 @@
+{
+  "name": "West Airport Boulevard at Novar Gardens, Aliana",
+  "lat": 29.64955,
+  "lon": -95.68321,
+  "play_size_m": 784,
+  "data_size_m": 840,
+  "utm_epsg": 6344,
+  "overture_release": "2026-12-16.0",
+  "terrain_urls": [
+    "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/OPR/Projects/TX_Houston_B24/TX_Houston_2_B24/TIFF/USGS_OPR_TX_Houston_B24_15RTN239282.tif",
+    "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/OPR/Projects/TX_Houston_B24/TX_Houston_2_B24/TIFF/USGS_OPR_TX_Houston_B24_15RTN239283.tif",
+    "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/OPR/Projects/TX_Houston_B24/TX_Houston_2_B24/TIFF/USGS_OPR_TX_Houston_B24_15RTN240282.tif",
+    "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/OPR/Projects/TX_Houston_B24/TX_Houston_2_B24/TIFF/USGS_OPR_TX_Houston_B24_15RTN240283.tif"
+  ],
+  "point_cloud_urls": [
+    "https://rockyweb.usgs.gov/vdelivery/Datasets/Staged/Elevation/LPC/Projects/TX_Houston_B24/TX_Houston_2_B24/LAZ/USGS_LPC_TX_Houston_B24_15RTN239282.laz",
+    "https://rockyweb.usgs.gov/vdelivery/Datasets/Staged/Elevation/LPC/Projects/TX_Houston_B24/TX_Houston_2_B24/LAZ/USGS_LPC_TX_Houston_B24_15RTN239283.laz",
+    "https://rockyweb.usgs.gov/vdelivery/Datasets/Staged/Elevation/LPC/Projects/TX_Houston_B24/TX_Houston_2_B24/LAZ/USGS_LPC_TX_Houston_B24_15RTN240282.laz",
+    "https://rockyweb.usgs.gov/vdelivery/Datasets/Staged/Elevation/LPC/Projects/TX_Houston_B24/TX_Houston_2_B24/LAZ/USGS_LPC_TX_Houston_B24_15RTN240283.laz"
+  ]
+}

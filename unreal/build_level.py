@@ -1,4 +1,4 @@
-"""Build the walkable Westmoor Club level inside the Unreal editor.
+"""Build the walkable Aliana level inside the Unreal editor.
 
 Run it in an open project based on the Third Person template, with the Python
 Editor Script Plugin on:
@@ -6,7 +6,7 @@ Editor Script Plugin on:
     py "C:/path/to/video_game/unreal/build_level.py"
 
 Imports the files from unreal/meshes (see export_meshes.py), gives them plain
-materials, and saves the level /Game/Aliana/L_Westmoor. Running it again
+materials, and saves the level /Game/Aliana/L_Aliana. Running it again
 replaces that level and its assets.
 """
 import json
@@ -16,7 +16,7 @@ import unreal
 
 MESHES = Path(__file__).resolve().parent / "meshes"
 ROOT = "/Game/Aliana"
-LEVEL = f"{ROOT}/L_Westmoor"
+LEVEL = f"{ROOT}/L_Aliana"
 NO_COLLISION = {"SM_Crowns", "SM_Water", "SM_Lamps"}
 # Linear color and roughness for each material slot.
 LOOK = {

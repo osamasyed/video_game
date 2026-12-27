@@ -360,8 +360,11 @@ def main():
         "Water": water_mesh(world["water"]), "Decks": deck_mesh(world["decks"]), "Trunks": trunks, "Crowns": crowns,
         "Lamps": lamp_mesh(world["lamps"], land), "Limits": limits(world, land), "Probe": probe,
     }
+    for old in out.glob("SM_*.glb"):
+        old.unlink()
     for name, mesh in meshes.items():
-        mesh.write(out / f"SM_{name}.glb")
+        if mesh.count():
+            mesh.write(out / f"SM_{name}.glb")
     level = {"name": world["name"], "credit": world["credit"], "start": start_point(world, land), "trees": world["trees"]}
     (out / "level.json").write_text(json.dumps(level, separators=(",", ":")))
 

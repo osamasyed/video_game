@@ -74,29 +74,44 @@ def fetch_terrain(area, cache):
 
 
 def download(url, target):
-    """Download in pieces side by side, since the USGS server is slow per connection."""
+    """Download in pieces, a few at a time.
+
+    The USGS server is slow per connection and turns away clients that open too
+    many. Finished pieces are kept, so a stopped download carries on.
+    """
     size = int(requests.head(url, timeout=60).headers["Content-Length"])
     if target.exists() and target.stat().st_size == size:
         return
     step = 2 << 20
+    pieces = target.with_suffix(".pieces")
+    pieces.mkdir(exist_ok=True)
 
     def piece(start):
+        saved = pieces / f"{start:012d}"
         end = min(start + step, size) - 1
-        for attempt in range(6):
+        if saved.exists() and saved.stat().st_size == end - start + 1:
+            return saved
+        for attempt in range(8):
             try:
                 r = requests.get(url, headers={"Range": f"bytes={start}-{end}"}, timeout=90)
                 if r.status_code == 206 and len(r.content) == end - start + 1:
-                    return r.content
+                    saved.write_bytes(r.content)
+                    return saved
             except requests.RequestException:
                 pass
-            time.sleep(2 * attempt)
+            time.sleep(min(5 * 2 ** attempt, 60))
         raise RuntimeError(f"Could not download {url} at byte {start}")
 
     part = target.with_suffix(".part")
-    with ThreadPoolExecutor(8) as pool, part.open("wb") as out:
-        for content in pool.map(piece, range(0, size, step)):
-            out.write(content)
+    with ThreadPoolExecutor(3) as pool:
+        files = list(pool.map(piece, range(0, size, step)))
+    with part.open("wb") as out:
+        for file in files:
+            out.write(file.read_bytes())
     part.rename(target)
+    for file in files:
+        file.unlink()
+    pieces.rmdir()
 
 
 def fetch_points(area, cache):

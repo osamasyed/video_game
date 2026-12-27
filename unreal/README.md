@@ -1,6 +1,10 @@
 # Unreal version
 
-Builds the Westmoor Club area as an Unreal Engine 5.9 level.
+Builds one part of Aliana as an Unreal Engine 5.9 level. The first area is around
+West Airport Boulevard and Novar Gardens, set in `pipeline/area-west-airport.json`:
+
+    python pipeline/fetch.py pipeline/area-west-airport.json cache
+    python pipeline/build.py pipeline/area-west-airport.json cache data
 
 1. `pip install numpy shapely`, then `python unreal/export_meshes.py [data_dir]`.
    This writes `unreal/meshes`, which is not stored in Git. The default data
