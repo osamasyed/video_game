@@ -121,21 +121,18 @@ class House:
     def build(self, drive):
         h = self.h
         low_eave, high_eave = h["eaves"]
-        everything, ground_edges = outline(h["low"] + h["high"])
+        _, ground_edges = outline(h["low"] + h["high"])
         upper, upper_edges = outline(h["high"]) if h["high"] else (Polygon(), [])
         local_drive = shapely.transform(drive, lambda a: np.column_stack([a[:, 0] * self.c + a[:, 1] * self.s, -a[:, 0] * self.s + a[:, 1] * self.c]))
         lower = unary_union([box(*r) for r in h["low"]])
-        tall_only = upper.difference(lower.buffer(0.01)) if h["low"] else upper
         walls = []
         for a, b in ground_edges:
             length = np.hypot(*(b - a))
             along = (b - a) / length
             normal = np.array([along[1], -along[0]])
-            middle = Point((a + b) / 2 - normal * 0.3)
-            tall = bool(h["high"]) and upper.buffer(0.05).contains(middle)
-            walls.append((a, along, normal, length, tall))
+            walls.append((a, along, normal, length))
             self.quad("Concrete", [*a, -0.8], [*b, -0.8], [*b, 0.05], [*a, 0.05])
-            self.quad(self.brick, [*a, 0.05], [*b, 0.05], [*b, high_eave if tall else low_eave], [*a, high_eave if tall else low_eave])
+            self.quad(self.brick, [*a, 0.05], [*b, 0.05], [*b, low_eave], [*a, low_eave])
         for a, b in upper_edges:
             self.quad(self.brick, [*a, low_eave - 0.5], [*b, low_eave - 0.5], [*b, high_eave], [*a, high_eave])
         self.openings(walls, local_drive, low_eave)
@@ -145,21 +142,20 @@ class House:
             outer = unary_union([box(*r) for r in rects]) if rects else None
             for r in rects:
                 self.hip(r, eave, outer, gable)
-        return tall_only
 
     def openings(self, walls, drive, low_eave):
         fronts = [w for w in walls if w[2] @ self.front > 0.8]
         taken = {}
         # The garage goes where the driveway meets the house.
         best = None
-        for i, (a, along, normal, length, _) in enumerate(walls):
+        for i, (a, along, normal, length) in enumerate(walls):
             if length < 5.3:
                 continue
             gap = LineString([a, a + along * length]).distance(drive)
             if gap < 1.5 and (best is None or normal @ self.front > walls[best][2] @ self.front):
                 best = i
         if best is not None and walls[best][2] @ self.front > 0.6:
-            a, along, normal, length, _ = walls[best]
+            a, along, normal, length = walls[best]
             centre = np.array(drive.centroid.coords[0]) if not drive.is_empty else a
             middle = float(np.clip((centre - a) @ along, 2.65, length - 2.65))
             self.garage((a, along, normal), middle)
@@ -177,13 +173,13 @@ class House:
         spans.sort(reverse=True)
         if spans and spans[0][0] > 2.3:
             size, i, p, q = spans[0]
-            a, along, normal, length, _ = walls[i]
+            a, along, normal, length = walls[i]
             near = 1.2 if best == i and taken[i][0][1] <= p + 0.01 else size - 1.2
             middle = p + near if size > 3.2 else (p + q) / 2
             self.door((a, along, normal), middle)
             self.walkway = self.path((a, along, normal), middle, 14)
             taken.setdefault(i, []).append((middle - 1.25, middle + 1.25))
-        for i, (a, along, normal, length, _) in enumerate(walls):
+        for i, (a, along, normal, length) in enumerate(walls):
             wall, front = (a, along, normal), normal @ self.front > 0.8
             side = abs(normal @ self.front) < 0.5
             free = [(0.45, length - 0.45)]
