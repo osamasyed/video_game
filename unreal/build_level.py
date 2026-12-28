@@ -31,7 +31,17 @@ LOOK = {
     "Wall3": (0.36, 0.20, 0.15, 0.9), "Wall4": (0.58, 0.50, 0.40, 0.9), "Wall5": (0.45, 0.33, 0.25, 0.9),
     "Roof0": (0.10, 0.085, 0.075, 0.95), "Roof1": (0.075, 0.07, 0.068, 0.95),
     "Roof2": (0.13, 0.105, 0.085, 0.95), "Roof3": (0.09, 0.08, 0.075, 0.95),
+    # Detailed houses from detail_houses.py.
+    "Trim": (0.72, 0.68, 0.60, 0.6), "Glass": (0.015, 0.02, 0.025, 0.05), "Stone": (0.42, 0.36, 0.28, 0.9),
+    "Concrete": (0.42, 0.41, 0.38, 0.9), "MailboxBrick": (0.36, 0.20, 0.15, 0.9),
+    "Shingle0": (0.075, 0.065, 0.058, 0.95), "Shingle1": (0.06, 0.06, 0.062, 0.95), "Shingle2": (0.11, 0.09, 0.07, 0.95),
+    "Door0": (0.10, 0.04, 0.02, 0.5), "Door1": (0.03, 0.025, 0.02, 0.5), "Door2": (0.14, 0.06, 0.025, 0.5),
+    "Garage0": (0.62, 0.57, 0.48, 0.6), "Garage1": (0.50, 0.45, 0.37, 0.6),
 }
+BRICK = [(0.33, 0.13, 0.08), (0.42, 0.26, 0.16), (0.24, 0.08, 0.055), (0.52, 0.38, 0.26), (0.34, 0.18, 0.10)]
+for number, color in enumerate(BRICK):
+    LOOK[f"Brick{number}"] = (*color, 0.9)
+    LOOK[f"Brick{number}Course"] = (*[0.8 * c for c in color], 0.9)
 
 assets = unreal.EditorAssetLibrary
 actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
