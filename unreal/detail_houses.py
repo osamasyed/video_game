@@ -239,10 +239,8 @@ class House:
             want = face.out
             if n @ want < 0:
                 pts.reverse()
-            if len(pts) == 3:
-                self.m.add(material, [[self.at(q) for q in pts]])
-            else:
-                self.quad(material, *pts)
+            pts = [self.at(q) for q in pts]
+            self.m.add(material, [[pts[0], pts[k], pts[k + 1]] for k in range(1, len(pts) - 1)])
 
         ends = {}
         for sign, u in ((-1, u0), (1, u1)):
@@ -261,10 +259,9 @@ class House:
             face.out = np.array(p(sign, 0, 0.2), float)
             if ends[sign]:
                 wall = u - sign * o
-                rise = pitch * (v1 - mid - o)
-                face(self.accent, p(wall, v0 + o, eave - 0.05), p(wall, v1 - o, eave - 0.05), p(wall, mid, eave + rise))
+                face(self.accent, p(wall, v0 + o, eave - 0.05), p(wall, v1 - o, eave - 0.05), p(wall, v1 - o, eave + 0.12), p(wall, mid, top), p(wall, v0 + o, eave + 0.12))
                 face.out = -face.out
-                face(self.accent, p(wall, v0 + o, eave - 0.05), p(wall, v1 - o, eave - 0.05), p(wall, mid, eave + rise))
+                face(self.accent, p(wall, v0 + o, eave - 0.05), p(wall, v1 - o, eave - 0.05), p(wall, v1 - o, eave + 0.12), p(wall, mid, top), p(wall, v0 + o, eave + 0.12))
                 face.out = -face.out
                 # Sloping trim boards along the edge of the gable.
                 for v in (v0, v1):
