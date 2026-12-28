@@ -17,8 +17,9 @@ import shapely
 from pyproj import Transformer
 from rasterio.merge import merge
 from scipy import ndimage
+from scipy.spatial import Voronoi
 from shapely.geometry import LineString, MultiPoint, Point, Polygon, box
-from shapely.ops import substring, unary_union
+from shapely.ops import polygonize, substring, unary_union
 
 CELL = 4.0                # ground mesh cell
 GRID = 2.0                # terrain grid spacing
@@ -161,7 +162,7 @@ def build_surfaces(area, houses, others):
     road, walk = road.difference(gaps), unary_union(walks).difference(gaps)
     drives += [house["drive"] for house in houses if house.get("drive")]
     drive = unary_union(drives)
-    solid = unary_union([h["shape"] for h in houses + others])
+    solid = unary_union([built_shape(h) for h in houses + others])
     layers, used = {}, Polygon()
     for key, g in [
         ("water", water), ("pool", pools), ("road", road), ("walk", walk), ("drive", drive.difference(solid)),
@@ -412,75 +413,120 @@ def build_houses(area, centre):
     return houses, others
 
 
+def built_shape(house):
+    """The squared-up outline the player sees."""
+    shape = unary_union([box(*r) for r in house["low"] + house["high"]])
+    shape = unary_union([Polygon(p.exterior) for p in polygons(shape)])
+    return shapely.transform(shape, lambda a: rotate(a, house["angle"]))
+
+
 def house_lots(area, houses, others, centre):
     """Estimate driveways and back fences from houses and streets.
 
     Lot lines are not in the source data, so these are plausible, not surveyed.
     """
     homes = [h for h in houses if h["shape"].distance(centre) < 45]
-    streets = centre.buffer(ROAD_HALF["residential"] + 3)
-    cells = shapely.voronoi_polygons(MultiPoint([p for h in homes for p in h["shape"].segmentize(3).exterior.coords[:-1]]), extend_to=area.box)
-    tree = shapely.STRtree([h["shape"].buffer(0.05) for h in homes])
-    owned = {}
-    for cell in cells.geoms:
-        for k in tree.query(cell, "intersects"):
-            if homes[k]["shape"].buffer(0.05).intersects(cell.representative_point().buffer(0.01)) or homes[k]["shape"].exterior.distance(cell) == 0:
-                owned.setdefault(int(k), []).append(cell)
-                break
-    keepout = unary_union(
-        [g.buffer(2.2) for r, g in area.rows("roads") if r["class"] == "footway" and r["subclass"] != "sidewalk"]
-        + [g.buffer(2) for _, g in area.rows("water")] + [o["shape"].buffer(3) for o in others if o["shape"].area > 60]
-        + [streets])
-    fences = []
-    for k, parts in owned.items():
-        h = homes[k]
-        shape = h["shape"]
-        street = shapely.shortest_line(shape, centre)
-        front = street.length
+    for h in homes:
+        street = shapely.shortest_line(h["shape"], centre)
+        h["front"] = street.length
         direction = np.array(street.coords[1]) - np.array(street.coords[0])
         h["face"] = [float(v) for v in direction / (np.linalg.norm(direction) or 1)]
-        lot = unary_union(parts).buffer(0.01).intersection(shape.buffer(9, join_style="mitre", mitre_limit=2)).difference(keepout)
-        if polygons(lot):
-            lot = max(polygons(lot), key=lambda p: p.area).simplify(1.2)
-            back = lot.exterior.segmentize(1.0)
-            run = []
-            for p in back.coords:
-                q = Point(p)
-                if q.distance(centre) > front + 4 and q.distance(shape) > 0.4:
-                    run.append(p)
-                else:
-                    if len(run) > 3:
-                        fences.append(LineString(run))
-                    run = []
-            if len(run) > 3:
-                fences.append(LineString(run))
-        # Driveway: straight out from the end of the front wall, as wide as a two-car garage.
+
+    # Driveway: straight out from the end of the front wall, as wide as a two-car garage.
+    blocked = shapely.STRtree([h["shape"] for h in houses + others])
+    everything = [h["shape"] for h in houses + others]
+    for h in homes:
+        shape, front = h["shape"], h["front"]
+        if front >= 40:
+            continue
         n = np.array(h["face"])
         side = np.array([-n[1], n[0]])
         c = np.array(shape.exterior.coords)
         across, out = c @ side, c @ n
         front_pts = across[out > out.max() - 4]
         lean = 1 if (int(abs(shape.centroid.x) * 7) % 2) else -1
-        edge = front_pts.max() if lean > 0 else front_pts.min()
-        mid = edge - lean * 3.0
-        a = mid * side + (out.max() - 5) * n
-        b = mid * side + (out.max() + max(front, 4) + 1) * n
-        drive = LineString([a, b]).buffer(2.5, cap_style="flat")
-        if front < 28:
-            h["drive"] = drive.difference(shape)
-    # Neighbours share a fence: drop runs already covered.
-    kept, covered = [], Polygon()
-    for f in sorted(fences, key=lambda f: -f.length):
-        for part in lines(f.difference(covered)):
-            if part.length > 1.5:
-                kept.append(part.simplify(0.15))
-        covered = unary_union([covered, f.buffer(1.7)])
-    return kept
+        options = []
+        for way in (lean, -lean):
+            edge = front_pts.max() if way > 0 else front_pts.min()
+            mid = edge - way * 3.0
+            a = mid * side + (out.max() - 5) * n
+            b = mid * side + (out.max() + max(front, 4) + 1) * n
+            drive = LineString([a, b]).buffer(2.5, cap_style="flat").difference(shape)
+            clash = sum(drive.intersection(everything[k]).area for k in blocked.query(drive) if everything[k] is not shape)
+            clash += sum(drive.intersection(o["drive"]).area for o in homes if o is not h and o.get("drive") and o["shape"].distance(shape) < 30)
+            options.append((clash, len(options), drive))
+        h["drive"] = min(options)[2].difference(unary_union([built_shape(h)] + [everything[k] for k in blocked.query(min(options)[2])]))
+
+    return yard_fences(area, homes, others, centre)
+
+
+def yard_fences(area, homes, others, centre):
+    """Fence every back yard as one closed shape.
+
+    Yards share their lot lines, so neighbours get a single fence, and each
+    yard is closed off to the house on both sides, level with its front rooms.
+    """
+    streets = centre.buffer(ROAD_HALF["residential"] + 3)
+    paved = unary_union(
+        [g.buffer(0.75 + 0.5) for r, g in area.rows("roads") if r["class"] == "footway" and r["subclass"] == "sidewalk"]
+        + [g.buffer(2.2) for r, g in area.rows("roads") if r["class"] == "footway" and r["subclass"] != "sidewalk"]
+        + [g.buffer(SERVICE_HALF.get(r["subclass"], ROAD_HALF.get(r["class"], 3.2)) + 1) for r, g in area.rows("roads") if r["class"] != "footway"]
+        + [h["drive"].buffer(0.3) for h in homes if h.get("drive")])
+    keepout = unary_union([paved, streets] + [g.buffer(2) for r, g in area.rows("water") if r["class"] != "swimming_pool"] + [o["shape"].buffer(3) for o in others if o["shape"].area > 60])
+
+    solids = [built_shape(h) for h in homes]
+    points, owner = [], []
+    for k, solid in enumerate(solids):
+        for p in polygons(solid):
+            for q in p.exterior.segmentize(1.5).coords[:-1]:
+                points.append(q)
+                owner.append(k)
+    # Lot lines run midway between neighbours: Voronoi edges with a different house on each side.
+    owner = np.array(owner + [-1] * 4)
+    far = 20 * area.half
+    grid = Voronoi(np.array(points + [(-far, 0), (far, 0), (0, -far), (0, far)]))
+    midway = [LineString(grid.vertices[v]) for (p, q), v in zip(grid.ridge_points, grid.ridge_vertices) if owner[p] != owner[q] and min(v) >= 0]
+    lots_all = list(polygonize(unary_union(midway + [area.box.buffer(30).exterior])))
+    lot_tree = shapely.STRtree(lots_all)
+    parts = {}
+    for k, solid in enumerate(solids):
+        inner = max(polygons(solid), key=lambda p: p.area).representative_point()
+        parts[k] = lots_all[lot_tree.query(inner, "intersects")[0]]
+    # Reach 9 m behind each house, and join yards that would leave a narrow strip between them.
+    reach = unary_union([s.buffer(9, join_style="mitre", mitre_limit=2) for s in solids])
+    reach = reach.buffer(7, join_style="mitre", mitre_limit=2).buffer(-7, join_style="mitre", mitre_limit=2)
+    order = sorted(parts)
+    lots = [shapely.intersection(parts[k], reach, grid_size=0.01) for k in order]
+    lots = [max(polygons(g), key=lambda p: p.area) for g in lots]
+    # Straighten shared lines together, so they still match on both sides.
+    lots = shapely.coverage_simplify(np.array(lots), 2.5, simplify_boundary=True)
+
+    yards = {}
+    for k, lot in zip(order, lots):
+        h, solid = homes[k], solids[k]
+        n = np.array(h["face"])
+        side = np.array([-n[1], n[0]])
+        c = np.vstack([np.array(p.exterior.coords) for p in polygons(solid)])
+        line = (c @ n).max() - 4.5
+        behind = Polygon([line * n + 2000 * side, line * n - 2000 * side, (line - 400) * n - 2000 * side, (line - 400) * n + 2000 * side])
+        yard = lot.intersection(behind).difference(keepout)
+        # Drop thin tongues, then keep the piece that wraps the house.
+        yard = yard.buffer(-0.6, join_style="mitre").buffer(0.6, join_style="mitre").intersection(yard)
+        pieces = [p for p in polygons(yard) if p.intersects(solid)]
+        if pieces:
+            yards[k] = Polygon(max(pieces, key=lambda p: p.area).exterior)
+    solid = unary_union(solids + [o["shape"] for o in others])
+    edges = unary_union([y.exterior for y in yards.values()])
+    # Where two yards nearly touch, one fence serves both.
+    edges = shapely.set_precision(edges, 0.05)
+    fences = lines(shapely.line_merge(edges.difference(solid.buffer(0.02))))
+    # A stub under a metre between two walls is not worth a fence.
+    return [f for f in fences if f.length > 1 or f.boundary.distance(solid) > 0.1]
 
 
 # ---------------------------------------------------------------- trees
 
-def build_trees(area, solid, road, water):
+def build_trees(area, solid, paved, water, fences):
     p = area.points
     ground = area.height(p[:, 0], p[:, 1])
     h = p[:, 2] - area.base - ground
@@ -498,7 +544,7 @@ def build_trees(area, solid, road, water):
     smooth = ndimage.gaussian_filter(ndimage.maximum_filter(top, 3), 1.6)
     peaks = (smooth == ndimage.maximum_filter(smooth, 9)) & (smooth > 2.0)
     density = ndimage.uniform_filter((top > 0).astype(float), 7)
-    blocked = unary_union([solid.buffer(0.8), road.buffer(0.4), water])
+    blocked = unary_union([solid.buffer(1.3), paved.buffer(0.4), water])
     shapely.prepare(blocked)
     trees = []
     for j, i in zip(*np.where(peaks & (density > 0.12))):
@@ -515,6 +561,21 @@ def build_trees(area, solid, road, water):
             if known is None or not len(known.query(g.buffer(3.5), "intersects")):
                 trees.append([g.x, g.y, 6.0 + (int(row["id"][:3], 16) % 30) / 10])
     print(f"  trees: {scanned} from scans, {len(trees) - scanned} from the map")
+    # Fences are estimated, so step a trunk aside where one runs through it.
+    boards = unary_union(fences)
+    shapely.prepare(boards)
+    for t in trees:
+        spot = Point(t[:2])
+        if boards.distance(spot) < 0.6:
+            near = shapely.shortest_line(boards, spot).coords[0]
+            way = np.array(t[:2]) - near
+            size = np.hypot(*way)
+            way = way / size if size > 1e-6 else np.array([1.0, 0.0])
+            for sign in (1, -1):
+                moved = near + sign * 0.8 * way
+                if boards.distance(Point(moved)) > 0.5 and not blocked.contains(Point(moved)):
+                    t[:2] = moved
+                    break
     return [[round(float(v), 2) for v in t] for t in trees]
 
 
@@ -539,14 +600,14 @@ def main():
     fences = house_lots(area, houses, others, streets)
     layers, decks, piers, _, names = build_surfaces(area, houses, others)
     hard = unary_union([layers["road"], layers["walk"]] + [h["drive"] for h in houses if h.get("drive")])
-    fences = [f for g in fences for f in lines(g.difference(hard)) if f.length > 1]
+    yards = unary_union(fences).buffer(2.5)
     for row, g in area.rows("infrastructure"):
         if row["class"] in ("fence", "wall", "hedge"):
             for line in lines(g if lines(g) else g.boundary):
-                # Leave an opening wherever a path or street passes through.
-                fences += [p for p in lines(line.intersection(area.box).difference(hard)) if p.length > 1]
-    solid = unary_union([h["shape"] for h in houses + others])
-    trees = build_trees(area, solid, layers["road"], layers["water"])
+                # Leave an opening wherever a path or street passes through, and skip what a yard fence already covers.
+                fences += [p for p in lines(line.intersection(area.box).difference(unary_union([hard, yards]))) if p.length > 2]
+    solid = unary_union([built_shape(h) for h in houses + others])
+    trees = build_trees(area, solid, hard, layers["water"], fences)
 
     # Water sits level; the ground under it is pushed down.
     levels = []
